@@ -1,0 +1,12 @@
+{
+  "$schema": "https://app.kilo.ai/config.json",
+  "instructions": [
+    "AGENTS.md"
+  ],
+  "command": {
+    "lint": {
+      "description": "Compile-check all Python files",
+      "command": "python3 -m py_compile main.py monitor.py modules/*.py"
+    }
+  }
+}
