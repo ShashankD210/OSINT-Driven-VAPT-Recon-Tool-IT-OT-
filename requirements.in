@@ -1,0 +1,9 @@
+# Source of truth for runtime dependencies. Regenerate the hash-locked requirements.txt
+# with .github/workflows/supply-chain.yml after any reviewed dependency change.
+requests==2.34.2
+dnspython==2.9.2
+python-whois==0.9.6
+shodan==1.31.0
+PyYAML==6.0.5
+reportlab==4.5.1
+cryptography==50.0.2
