@@ -79,7 +79,8 @@ class SecureReportTests(unittest.TestCase):
             with patch.dict(os.environ, {"OSINT_REPORT_KEY": key}):
                 encrypted = secure_reports.protect_report(path, enabled=True)
             self.assertFalse(os.path.exists(path))
-            payload = open(encrypted, "rb").read()
+            with open(encrypted, "rb") as stream:
+                payload = stream.read()
             nonce = payload[len(secure_reports.MAGIC):len(secure_reports.MAGIC)+12]
             clear = AESGCM(b"k" * 32).decrypt(nonce, payload[len(secure_reports.MAGIC)+12:], b"report.json")
             self.assertEqual(clear, b"private report")
