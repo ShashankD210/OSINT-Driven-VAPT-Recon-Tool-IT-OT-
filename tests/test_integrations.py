@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from modules import asset_analysis, vuln_correlation, censys_recon, wayback_recon
-from modules import secure_reports, http_client
+from modules import secure_reports, http_client, export
 
 
 class CorrelationTests(unittest.TestCase):
@@ -65,6 +65,22 @@ class ResilienceTests(unittest.TestCase):
         http_client.get("https://unit.test/resource", cache_ttl=60, min_interval=0)
         http_client.get("https://unit.test/resource", cache_ttl=60, min_interval=0)
         mocked_get.assert_called_once()
+
+
+class CsvSafetyTests(unittest.TestCase):
+    def test_untrusted_cells_are_neutralized_for_spreadsheets(self):
+        import csv
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "assets.csv")
+            findings = {"target": "example.com", "shodan": {
+                "it_hosts": [{"ip": "192.0.2.10", "hostnames": ["@SUM(1,2)"],
+                              "open_ports": [443], "org": "  =HYPERLINK(\\\"https://evil.test\\")"}],
+                "ot_hosts": []}}
+            export.export_csv(findings, path)
+            with open(path, newline="", encoding="utf-8") as stream:
+                row = next(csv.DictReader(stream))
+            self.assertEqual(row["hostnames"], "'@SUM(1,2)")
+            self.assertTrue(row["org"].startswith("'  ="))
 
 
 class SecureReportTests(unittest.TestCase):
