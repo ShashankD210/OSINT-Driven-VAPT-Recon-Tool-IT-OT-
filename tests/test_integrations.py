@@ -74,7 +74,7 @@ class CsvSafetyTests(unittest.TestCase):
             path = os.path.join(directory, "assets.csv")
             findings = {"target": "example.com", "shodan": {
                 "it_hosts": [{"ip": "192.0.2.10", "hostnames": ["@SUM(1,2)"],
-                              "open_ports": [443], "org": "  =HYPERLINK(\\\"https://evil.test\\")"}],
+                              "open_ports": [443], "org": "  =1+1"}],
                 "ot_hosts": []}}
             export.export_csv(findings, path)
             with open(path, newline="", encoding="utf-8") as stream:
