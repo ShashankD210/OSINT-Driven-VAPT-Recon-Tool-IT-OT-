@@ -71,6 +71,7 @@ alert when a *new* OT/ICS asset appears on the internet.
 ```bash
 pip install -r requirements.txt
 cp config.example.yaml config.yaml
+# config.yaml is local-only and intentionally not tracked by Git
 # edit config.yaml and add whichever API keys you have -- all are optional,
 # sources without a key are simply skipped
 ```
@@ -178,7 +179,12 @@ preferred).
 ```bash
 pip install -r requirements.txt
 cp config.example.yaml config.yaml
+# config.yaml and generated output/ reports are excluded from Git
 python main.py --target example.com --formats json,html,csv,pdf
+
+# Run offline unit tests and compile checks
+python -m unittest discover -s tests -v
+python -m py_compile main.py monitor.py modules/*.py tests/*.py
 ```
 
 ## Extending it
