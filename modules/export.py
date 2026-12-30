@@ -8,6 +8,7 @@ Additional export formats for the findings dict produced by main.py:
   engagement report or emailing to a client who doesn't want an HTML file.
 """
 import csv
+import html
 from datetime import datetime, timezone
 
 from reportlab.lib.pagesizes import letter
@@ -86,7 +87,7 @@ def export_pdf(findings: dict, path: str):
 
     story = [
         Paragraph("OSINT-Driven VAPT Recon Summary", title_style),
-        Paragraph(f"Target: {domain} &nbsp;|&nbsp; Generated: {generated_at}", sub_style),
+        Paragraph(f"Target: {html.escape(str(domain))} &nbsp;|&nbsp; Generated: {html.escape(generated_at)}", sub_style),
     ]
 
     # Summary stats
@@ -199,7 +200,7 @@ def export_pdf(findings: dict, path: str):
     breached = breach_data.get("breached_accounts", [])
     if breached:
         names = [b if isinstance(b, str) else b.get("Name", "-") for b in breached]
-        story.append(Paragraph(", ".join(names), normal))
+        story.append(Paragraph(html.escape(", ".join(names)), normal))
     else:
         story.append(Paragraph("No domain-wide breach exposure returned (or HIBP not configured).", normal))
 
@@ -217,7 +218,7 @@ def _styled_table(data, col_widths=None):
     cell_style = ParagraphStyle("CellX", fontSize=7.5, leading=9)
     header_style = ParagraphStyle("HeaderX", fontSize=7.5, leading=9, fontName="Helvetica-Bold")
     wrapped = [
-        [Paragraph(str(cell), header_style if r == 0 else cell_style) for cell in row]
+        [Paragraph(html.escape(str(cell)), header_style if r == 0 else cell_style) for cell in row]
         for r, row in enumerate(data)
     ]
     t = Table(wrapped, hAlign="LEFT", colWidths=col_widths)
