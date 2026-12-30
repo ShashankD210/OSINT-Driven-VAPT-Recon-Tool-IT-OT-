@@ -28,11 +28,12 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install --require-hashes -r requirements.txt
           python -m pip install --disable-pip-version-check pip-audit
+      - name: Validate temporary Pillow advisory waiver
+        run: python scripts/check_pillow_cve_waiver.py requirements.txt
       - name: Audit resolved dependencies
-        # Pillow is currently pulled in by ReportLab. Its upstream advisory
-        # has no fixed PyPI release yet; this application does not use
-        # Pillow ImageMath or process untrusted image files. Revisit and
-        # remove this narrow exception as soon as a fixed release is available.
+        # This single-CVE exception and its exit criteria are documented in
+        # docs/dependency-risk-register.md; the guard above fails closed when
+        # the locked Pillow version changes or the dependency disappears.
         run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
 
   secret-scan:
