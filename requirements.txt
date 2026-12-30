@@ -1,7 +1,7 @@
-# Exact pins for direct runtime dependencies, validated by the Python 3.10-3.12 CI matrix.
+# Exact pins for direct runtime dependencies, validated by the Python 3.11-3.13 CI matrix.
 # Dependabot proposes reviewed updates; pip-audit checks the resolved full dependency tree.
 requests==2.34.2
-dnspython==2.8.0
+dnspython==2.9.2
 python-whois==0.9.6
 shodan==1.31.0
 PyYAML==6.0.5
