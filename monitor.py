@@ -10,6 +10,8 @@ import argparse
 import ipaddress
 import json
 import os
+import re
+import stat
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -81,6 +83,33 @@ def _write_private_json(path, payload):
         raise
 
 
+
+def prune_monitor_deltas(snapshot_dir, stem, retention_days, now=None):
+    """Remove only this target's expired, regular delta JSON files."""
+    if retention_days is None:
+        return []
+    if isinstance(retention_days, bool) or not isinstance(retention_days, int) or retention_days < 1:
+        raise ValueError("monitor.delta_retention_days must be a positive integer or null.")
+    now = now or datetime.now(timezone.utc)
+    cutoff = now.timestamp() - retention_days * 86400
+    pattern = re.compile(r"^" + re.escape(stem) + r"_delta_\\d{8}T\\d{6}Z\\.json$")
+    removed = []
+    for name in os.listdir(snapshot_dir):
+        if not pattern.fullmatch(name):
+            continue
+        path = os.path.join(snapshot_dir, name)
+        try:
+            metadata = os.lstat(path)
+            if stat.S_ISREG(metadata.st_mode) and metadata.st_mtime < cutoff:
+                os.unlink(path)
+                removed.append(path)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            continue
+    return removed
+
+
 def print_delta(domain, delta):
     print(f"\n=== Attack surface change report: {domain} ===")
     any_change = False
@@ -137,6 +166,11 @@ def main():
         parser.error("Snapshot file must not be a symbolic link.")
 
     cfg = load_config(args.config)
+    retention_days = cfg.get("monitor", {}).get("delta_retention_days", 90)
+    try:
+        prune_monitor_deltas(snap_dir, _snapshot_stem(target), retention_days)
+    except ValueError as exc:
+        parser.error(str(exc))
     current = run_recon(target, cfg, skip)
 
     if os.path.exists(snap_path):
@@ -145,8 +179,7 @@ def main():
         delta = diff_findings(previous, current)
         print_delta(target, delta)
         delta_name = f"{_snapshot_stem(target)}_delta_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.json"
-        delta_path = os.path.join(args.outdir, delta_name)
-        os.makedirs(args.outdir, exist_ok=True)
+        delta_path = os.path.join(snap_dir, delta_name)
         _write_private_json(delta_path, delta)
         print(f"\n[+] Delta written to {delta_path}")
     else:
