@@ -1,0 +1,15 @@
+# Local configuration and credentials
+config.yaml
+.env
+.env.*
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Generated recon output (may contain sensitive client data)
+output/*
+!output/.gitkeep
