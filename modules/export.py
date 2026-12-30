@@ -180,7 +180,7 @@ def export_pdf(findings: dict, path: str):
     # Subdomains
     story.append(Paragraph("Subdomains (Certificate Transparency)", h2))
     sub_list = subdomains.get("subdomains", [])
-    story.append(Paragraph(", ".join(sub_list[:80]) or "None found.", normal))
+    story.append(Paragraph(html.escape(", ".join(sub_list[:80]) or "None found."), normal))
     if len(sub_list) > 80:
         story.append(Paragraph(f"...and {len(sub_list) - 80} more (see JSON/CSV export).", sub_style))
 
