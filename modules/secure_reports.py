@@ -50,7 +50,8 @@ def prune_reports(directory, retention_days):
     if not root.exists():
         return removed
     for candidate in root.iterdir():
-        if candidate.is_file() and not candidate.is_symlink() and candidate.stat().st_mtime < cutoff:
+        report_name = candidate.name.endswith(".enc") or candidate.name.endswith("_assets.csv") or "_recon." in candidate.name
+        if report_name and candidate.is_file() and not candidate.is_symlink() and candidate.stat().st_mtime < cutoff:
             candidate.unlink()
             removed.append(str(candidate))
     return removed
