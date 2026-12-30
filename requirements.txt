@@ -6,4 +6,4 @@ python-whois>=0.9.4,<1
 shodan>=1.31.0,<2
 PyYAML>=6.0.1,<7
 reportlab>=4.0.0,<5
-cryptography>=42.0.0,<48
+cryptography>=50.0.0,<51
