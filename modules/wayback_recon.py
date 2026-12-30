@@ -10,7 +10,7 @@ import requests
 
 
 def get_historical_urls(domain: str, limit: int = 500, timeout: int = 20):
-    url = "http://web.archive.org/cdx/search/cdx"
+    url = "https://web.archive.org/cdx/search/cdx"
     params = {
         "url": f"*.{domain}/*",
         "output": "json",
