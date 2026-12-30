@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from main import _is_ip, validate_target
-from monitor import diff_findings, _snapshot_stem, _write_private_json
+from monitor import diff_findings, _snapshot_stem, _write_private_json, prune_monitor_deltas
 from modules import shodan_recon
 
 
@@ -39,6 +39,34 @@ class MonitoringTests(unittest.TestCase):
                 self.assertEqual(json.load(stream), {"sensitive": True})
             if os.name == "posix":
                 self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+
+    def test_delta_retention_removes_only_expired_target_history(self):
+        import os
+        import tempfile
+        from datetime import datetime, timezone
+        with tempfile.TemporaryDirectory() as directory:
+            expired = os.path.join(directory, "example.com_delta_20260101T000000Z.json")
+            recent = os.path.join(directory, "example.com_delta_20261229T000000Z.json")
+            other = os.path.join(directory, "other.example_delta_20260101T000000Z.json")
+            for path in (expired, recent, other):
+                with open(path, "w", encoding="utf-8") as stream:
+                    stream.write("{}")
+            old = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
+            os.utime(expired, (old, old))
+            os.utime(other, (old, old))
+            removed = prune_monitor_deltas(
+                directory, "example.com", 30,
+                now=datetime(2026, 12, 30, tzinfo=timezone.utc))
+            self.assertEqual(removed, [expired])
+            self.assertTrue(os.path.exists(recent))
+            self.assertTrue(os.path.exists(other))
+
+    def test_delta_retention_rejects_invalid_values(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            for invalid in (0, -1, "30", True):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    prune_monitor_deltas(directory, "example.com", invalid)
 
     def test_delta_detects_new_and_removed_assets(self):
         previous = {
