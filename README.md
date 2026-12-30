@@ -29,5 +29,7 @@ CSV exports neutralize formula-leading text values from external OSINT sources t
 ```bash
 python -m py_compile main.py monitor.py modules/*.py tests/*.py
 python -m unittest discover -s tests -v
+# Establish/update a private monitoring baseline for an authorized target:
+python monitor.py --target example.com
 ```
 Integration tests mock external API responses and never contact real targets.
