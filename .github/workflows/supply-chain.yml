@@ -16,8 +16,6 @@ jobs:
   lock:
     name: Resolve and verify hash-locked dependencies
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,16 +28,6 @@ jobs:
           python -m pip install --disable-pip-version-check "pip-tools==7.7.0"
           pip-compile --resolver=backtracking --generate-hashes --allow-unsafe \
             --strip-extras --output-file=requirements.txt requirements.in
-      - name: Commit refreshed lock on the working feature branch
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main'
-        run: |
-          if ! git diff --quiet -- requirements.txt; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add requirements.txt
-            git commit -m "build: refresh hash-locked Python dependencies"
-            git push
-          fi
       - name: Require committed lock to match on protected refs and pull requests
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
         run: git diff --exit-code -- requirements.txt
@@ -50,6 +38,32 @@ jobs:
           path: requirements.txt
           if-no-files-found: error
           retention-days: 7
+
+  commit-lock:
+    name: Commit regenerated lock on the feature branch
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main'
+    needs: lock
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: locked-requirements
+          path: generated-lock
+      - name: Commit only the generated lock file
+        run: |
+          cp generated-lock/requirements.txt requirements.txt
+          if ! git diff --quiet -- requirements.txt; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add requirements.txt
+            git commit -m "build: refresh hash-locked Python dependencies"
+            git push
+          fi
 
   test:
     name: Tests (Python ${{ matrix.python-version }})
