@@ -25,6 +25,15 @@ Set `output.encryption: true` to encrypt each generated report with AES-256-GCM.
 The change monitor validates and canonicalizes the target before constructing snapshot paths. Snapshot and delta JSON files are written atomically with owner-only permissions on POSIX systems; the `.snapshots` directory is restricted to the owner. Do not place the output directory on shared storage unless its access controls are appropriate.
 CSV exports neutralize formula-leading text values from external OSINT sources to reduce spreadsheet formula injection risk.
 
+## Supply-chain security
+- GitHub Actions runs a Python dependency vulnerability audit with `pip-audit` on pushes, pull requests and a weekly schedule.
+- Gitleaks scans repository history for accidentally committed credentials and tokens.
+- Dependabot checks Python dependencies and GitHub Actions weekly and opens update pull requests.
+- Dependency declarations use compatible version ranges rather than a frozen lockfile; review and test Dependabot updates before merging. The audit checks the resolved versions against known advisories.
+
+## Monitoring history retention
+`monitor.delta_retention_days` controls cleanup of old per-target monitoring delta JSON files in `output/.snapshots` (default: 90 days). Set it to `null` to keep all delta history. Cleanup only removes regular files matching the current target's generated delta naming pattern; it does not remove the current baseline snapshot, other targets' history, or report files. The setting is independent of `output.retention_days`.
+
 ## Tests
 ```bash
 python -m py_compile main.py monitor.py modules/*.py tests/*.py
