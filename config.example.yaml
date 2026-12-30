@@ -12,5 +12,7 @@ output:
   formats: ["json", "html"]
   encryption: false             # true requires OSINT_REPORT_KEY (base64-encoded 32-byte key)
   retention_days: 30            # null disables age-based cleanup; minimum is 1
+monitor:
+  delta_retention_days: 90      # old per-target monitoring deltas; null disables cleanup
 logging:
   level: INFO                   # DEBUG, INFO, WARNING, ERROR
