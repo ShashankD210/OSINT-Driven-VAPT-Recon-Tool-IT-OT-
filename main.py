@@ -148,6 +148,11 @@ def main():
     if not formats or formats - VALID_FORMATS:
         parser.error("Formats must be one or more of: json, html, csv, pdf.")
     encryption = bool(output_cfg.get("encryption", False))
+    if encryption:
+        try:
+            secure_reports.validate_encryption_key()
+        except ValueError as exc:
+            parser.error(str(exc))
     retention = output_cfg.get("retention_days", 30)
     os.makedirs(outdir, exist_ok=True)
     for removed in secure_reports.prune_reports(outdir, retention):
