@@ -29,7 +29,8 @@ CSV exports neutralize formula-leading text values from external OSINT sources t
 - GitHub Actions runs a Python dependency vulnerability audit with `pip-audit` on pushes, pull requests and a weekly schedule.
 - Gitleaks scans repository history for accidentally committed credentials and tokens.
 - Dependabot checks Python dependencies and GitHub Actions weekly and opens update pull requests.
-- Dependency declarations use compatible version ranges rather than a frozen lockfile; review and test Dependabot updates before merging. The audit checks the resolved versions against known advisories.
+- Dependency declarations use compatible version ranges rather than a frozen lockfile; review and test Dependabot updates before merging. The audit checks resolved versions against known advisories.
+- The audit temporarily excludes only CVE-2026-137940 in transitive Pillow: as of 30 Dec 2026, no fixed upstream PyPI release is listed, and the application does not use Pillow ImageMath or ingest images. Remove this exception when a fixed release is published. Cryptography is constrained to patched 50.x releases.
 
 ## Monitoring history retention
 `monitor.delta_retention_days` controls cleanup of old per-target monitoring delta JSON files in `output/.snapshots` (default: 90 days). Set it to `null` to keep all delta history. Cleanup only removes regular files matching the current target's generated delta naming pattern; it does not remove the current baseline snapshot, other targets' history, or report files. The setting is independent of `output.retention_days`.
