@@ -27,7 +27,7 @@ def run_censys_recon(target: str, api_id: str, api_secret: str, is_ip: bool = Fa
                 if not isinstance(software, dict):
                     software = {}
                 item = {"port": port, "protocol": service.get("service_name") or service.get("transport_protocol"),
-                        "product": software.get("product"), "version": software.get("version")}
+                        "product": software.get("product"), "version": software.get("version"), "firmware": software.get("firmware")}
                 classification = classify_port(port)
                 if classification:
                     item.update(ics_protocol=classification[0], likely_asset_type=classification[1], risk_note=classification[2])
