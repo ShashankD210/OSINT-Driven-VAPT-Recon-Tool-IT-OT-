@@ -30,7 +30,7 @@ def _version_in_range(version, minimum, maximum):
 def correlate(product="", version="", firmware="", banner="", protocol=""):
     """Require product identity and a version found in version or firmware evidence."""
     text = " ".join(str(v or "") for v in (product, banner)).lower()
-    observed = version or firmware
+    observed = version if _version_tuple(version) else firmware
     matches = []
     for rule in PRODUCT_CVE_RULES:
         if rule["vendor"] in text and rule["product"] in text and _version_in_range(
