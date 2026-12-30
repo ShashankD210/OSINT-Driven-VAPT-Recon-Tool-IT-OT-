@@ -94,3 +94,50 @@ At this audit, four branches were identical to `main`; ten branches had unique
 commits and were ahead/behind. No open pull requests existed. No unique branch
 was merged or deleted as part of this audit because the changes require
 individual review and the active deletion rule prevents routine cleanup.
+
+## Follow-up branch reconciliation audit — 2026-12-30
+
+This follow-up supersedes the operational branch counts above. It was performed
+after PR #15 was squash-merged. The comparison base is current `main` at
+`e85da3106eb8f709047cb2e908ce6af41a768009`.
+
+| Branch | Ahead | Behind | Current assessment |
+|---|---:|---:|---|
+| `ci/artifact-actions-node24` | 1 | 4 | Workflow-only divergence; review the exact action change before porting. |
+| `dependabot/github_actions/actions/checkout-7` | 1 | 12 | Old workflow update; compare with the versions already on `main` before any action. |
+| `dependabot/github_actions/actions/setup-python-7` | 0 | 1 | Behind only; no unique commits to port. |
+| `dependabot/github_actions/gitleaks/gitleaks-action-3` | 0 | 1 | Behind only; no unique commits to port. |
+| `dependabot/pip/cryptography-51.0.1` | 1 | 12 | Lockfile-only divergence; do not merge the stale lockfile. |
+| `dependabot/pip/reportlab-5.2.0` | 1 | 12 | Lockfile-only divergence; do not merge the stale lockfile. |
+| `docs/branch-reconciliation-guidance` | 1 | 1 | Its documentation change is already included in merged PR #15; this is the pre-squash branch ref. |
+| `fix/sbom-attestation-format` | 3 | 7 | Supply-chain workflow divergence; review against the validated current workflow before porting. |
+| `hardening/branch-protection-guidance` | 1 | 3 | Documentation-only divergence; compare with this current protection guide before porting. |
+| `hardening/repo-baseline` | 0 | 1 | Behind only; no unique commits to port. |
+| `maintenance/dependency-and-action-refresh` | 7 | 5 | Dependency and workflow divergence; do not merge wholesale. |
+| `maintenance/test-pillow-waiver-guard` | 1 | 2 | Test change is already represented by merged Pillow waiver tests; verify before porting. |
+| `security/pillow-cve-waiver-guard` | 4 | 6 | Guard, documentation and workflow divergence; current implementation is already on `main`. |
+| `supply-chain/dependency-and-action-refresh` | 6 | 5 | Dependency and workflow divergence; do not merge wholesale. |
+| `supply-chain/lock-sbom-attestations` | 11 | 8 | Large workflow and lockfile divergence; review individual commits, not the branch as a unit. |
+
+At this snapshot, 12 branch refs are ahead of `main`; three are behind-only.
+The pre-squash documentation branch is ahead by one commit because squash
+merging creates a new commit identity, but its PR #15 content is already on
+`main`. The ahead/behind figures are not proof of textual conflicts and are
+not authorization to merge or delete any branch.
+
+### Post-merge validation
+
+The push-triggered `Python CI`, `Security checks`, and
+`Supply-chain security` workflows for the merge commit above all completed
+successfully. No open pull requests were present at the time of this audit.
+
+### Remaining administrative actions
+
+The active `DGTS` ruleset still only enforces deletion and non-fast-forward
+restrictions. A repository administrator (or an integration with repository
+rules-edit permission) must add the recommended pull-request, approval,
+conversation-resolution and required-status-check rules. Branch deletion
+also remains blocked by the active deletion rule. Do not remove the rule
+merely to clear stale refs; first confirm branch ownership and dependency,
+then arrange a controlled cleanup window.
+
