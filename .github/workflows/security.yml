@@ -28,7 +28,11 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pip-audit
       - name: Audit resolved dependencies
-        run: pip-audit -r requirements.txt
+        # Pillow is currently pulled in by ReportLab. Its upstream advisory
+        # has no fixed PyPI release yet; this application does not use
+        # Pillow ImageMath or process untrusted image files. Revisit and
+        # remove this narrow exception as soon as a fixed release is available.
+        run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
 
   secret-scan:
     name: Git history secret scan
