@@ -92,7 +92,7 @@ def prune_monitor_deltas(snapshot_dir, stem, retention_days, now=None):
         raise ValueError("monitor.delta_retention_days must be a positive integer or null.")
     now = now or datetime.now(timezone.utc)
     cutoff = now.timestamp() - retention_days * 86400
-    pattern = re.compile(r"^" + re.escape(stem) + r"_delta_\\d{8}T\\d{6}Z\\.json$")
+    pattern = re.compile(r"^" + re.escape(stem) + r"_delta_\d{8}T\d{6}Z\.json$")
     removed = []
     for name in os.listdir(snapshot_dir):
         if not pattern.fullmatch(name):
