@@ -1,10 +1,14 @@
 """Passive Shodan index lookups with per-host pacing and structured errors."""
 import logging
+import time
 import shodan
+
 from .http_client import pace
 from .ics_signatures import SHODAN_ICS_QUERY_TEMPLATES, SHODAN_IT_QUERY_TEMPLATES, classify_port
 
-LOG = logging.getLogger("osint.shodan")\n_SEARCH_CACHE = {}\n_CACHE_TTL = 120
+LOG = logging.getLogger("osint.shodan")
+_SEARCH_CACHE = {}
+_CACHE_TTL = 120
 
 
 def run_shodan_recon(target: str, api_key: str, is_ip: bool = False):
@@ -42,7 +46,8 @@ def run_shodan_recon(target: str, api_key: str, is_ip: bool = False):
                     _SEARCH_CACHE[cache_key] = (time.monotonic(), result)
                     break
                 except shodan.APIError as exc:
-                    transient = any(token in str(exc).lower() for token in ("rate limit", "temporarily unavailable", "503", "429"))
+                    transient = any(token in str(exc).lower() for token in
+                                    ("rate limit", "temporarily unavailable", "503", "429"))
                     if not transient or attempt == 2:
                         LOG.exception("Shodan query failed query=%s", query)
                         errors.append(f"Shodan query {query!r}: {type(exc).__name__}: {exc}")
@@ -69,5 +74,6 @@ def run_shodan_recon(target: str, api_key: str, is_ip: bool = False):
 
     def finalize(bucket):
         return [{**entry, "open_ports": sorted(entry["open_ports"])} for entry in bucket.values()]
+
     return {"target": target, "is_ip": is_ip, "it_hosts": finalize(it_hosts),
             "ot_hosts": finalize(ot_hosts), "errors": errors, "error": None}
