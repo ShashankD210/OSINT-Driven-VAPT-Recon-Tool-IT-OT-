@@ -22,6 +22,12 @@ def _key_from_env():
     return key
 
 
+def validate_encryption_key():
+    """Fail before report generation if encryption is enabled without a valid key."""
+    _key_from_env()
+    return True
+
+
 def protect_report(path, enabled=False):
     """Encrypt a completed report in place and remove its plaintext original."""
     if not enabled:
