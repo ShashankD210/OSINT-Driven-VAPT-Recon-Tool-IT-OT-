@@ -8,6 +8,7 @@ Additional export formats for the findings dict produced by main.py:
   engagement report or emailing to a client who doesn't want an HTML file.
 """
 import csv
+import html
 from datetime import datetime, timezone
 
 from reportlab.lib.pagesizes import letter
@@ -17,6 +18,16 @@ from reportlab.lib.units import inch
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 )
+
+
+def _safe_csv_cell(value):
+    """Neutralize spreadsheet formulas in untrusted OSINT-derived text cells."""
+    if not isinstance(value, str):
+        return value
+    candidate = value.lstrip(" \t\r\n")
+    if candidate.startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
 
 
 def export_csv(findings: dict, path: str):
@@ -57,12 +68,27 @@ def export_csv(findings: dict, path: str):
             "org": h.get("autonomous_system", ""), "source": "Censys",
         })
 
-    fieldnames = ["domain", "category", "ip", "hostnames", "open_ports", "protocol", "asset_type", "org", "source", "cve_references"]
+    for asset in findings.get("asset_inventory", []):
+        rows.append({
+            "domain": domain, "category": "; ".join(asset.get("categories", [])),
+            "ip": asset.get("ip"), "hostnames": "; ".join(asset.get("hostnames", [])),
+            "open_ports": "; ".join(map(str, asset.get("open_ports", []))),
+            "protocol": "", "asset_type": "", "org": asset.get("org", ""),
+            "source": "; ".join(asset.get("sources", [])), "cve_references": "",
+            "risk_score": asset.get("risk_score", 0), "risk_level": asset.get("risk_level", ""),
+            "risk_reasons": "; ".join(asset.get("risk_reasons", [])),
+        })
+
+    fieldnames = ["domain", "category", "ip", "hostnames", "open_ports", "protocol", "asset_type",
+                  "org", "source", "cve_references", "risk_score", "risk_level", "risk_reasons"]
     with open(path, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
         if rows:
-            writer.writerows(rows)
+            writer.writerows(
+                {key: _safe_csv_cell(value) for key, value in row.items()}
+                for row in rows
+            )
         else:
             writer.writerow({k: "" for k in fieldnames})
     return path
@@ -86,7 +112,7 @@ def export_pdf(findings: dict, path: str):
 
     story = [
         Paragraph("OSINT-Driven VAPT Recon Summary", title_style),
-        Paragraph(f"Target: {domain} &nbsp;|&nbsp; Generated: {generated_at}", sub_style),
+        Paragraph(f"Target: {html.escape(str(domain))} &nbsp;|&nbsp; Generated: {html.escape(generated_at)}", sub_style),
     ]
 
     # Summary stats
@@ -179,7 +205,7 @@ def export_pdf(findings: dict, path: str):
     # Subdomains
     story.append(Paragraph("Subdomains (Certificate Transparency)", h2))
     sub_list = subdomains.get("subdomains", [])
-    story.append(Paragraph(", ".join(sub_list[:80]) or "None found.", normal))
+    story.append(Paragraph(html.escape(", ".join(sub_list[:80]) or "None found."), normal))
     if len(sub_list) > 80:
         story.append(Paragraph(f"...and {len(sub_list) - 80} more (see JSON/CSV export).", sub_style))
 
@@ -199,7 +225,7 @@ def export_pdf(findings: dict, path: str):
     breached = breach_data.get("breached_accounts", [])
     if breached:
         names = [b if isinstance(b, str) else b.get("Name", "-") for b in breached]
-        story.append(Paragraph(", ".join(names), normal))
+        story.append(Paragraph(html.escape(", ".join(names)), normal))
     else:
         story.append(Paragraph("No domain-wide breach exposure returned (or HIBP not configured).", normal))
 
@@ -217,7 +243,7 @@ def _styled_table(data, col_widths=None):
     cell_style = ParagraphStyle("CellX", fontSize=7.5, leading=9)
     header_style = ParagraphStyle("HeaderX", fontSize=7.5, leading=9, fontName="Helvetica-Bold")
     wrapped = [
-        [Paragraph(str(cell), header_style if r == 0 else cell_style) for cell in row]
+        [Paragraph(html.escape(str(cell)), header_style if r == 0 else cell_style) for cell in row]
         for r, row in enumerate(data)
     ]
     t = Table(wrapped, hAlign="LEFT", colWidths=col_widths)

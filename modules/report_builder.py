@@ -162,6 +162,14 @@ def build_report(findings: dict, output_path: str):
         vuln_body = '<p class="empty">No known CVEs correlated against discovered OT/ICS protocols.</p>'
     panels += _corner_panel("Correlated Vulnerabilities", "#D64545" if vuln_list else "#4CAF7D", vuln_body)
 
+    # ---- Deduplicated asset risk panel ----
+    inventory = findings.get("asset_inventory", [])
+    risk_rows = [[a.get("ip"), ", ".join(a.get("sources", [])), ", ".join(map(str, a.get("open_ports", []))),
+                  a.get("risk_score", 0), a.get("risk_level", ""), "; ".join(a.get("risk_reasons", []))]
+                 for a in inventory]
+    panels += _corner_panel("Deduplicated Asset Risk Triage", "#E8A33D" if any(a.get("risk_score", 0) >= 55 for a in inventory) else "#4FB6C9",
+        _table(["IP", "Sources", "Ports", "Score", "Level", "Reasons"], risk_rows))
+
     # ---- Remediation / Recommendations panel ----
     if recommendations:
         rec_rows = [[r["priority"], r["category"], r["recommendation"]] for r in recommendations]

@@ -1,47 +1,56 @@
 #!/usr/bin/env python3
-"""
-OSINT-driven VAPT recon tool for combined IT + OT environments.
-
-USAGE:
-    python main.py --target example.com --config config.yaml
-    python main.py --target 192.0.2.1 --formats json,html
-    python main.py --target example.com --shodan-key XXXX --skip breach,censys
-
-The --target flag accepts either a domain name or an IP address. Domain-only
-modules (cert transparency, wayback, HIBP) are automatically skipped for IP
-targets.
-
-Only run this against domains/organizations you are explicitly authorized
-to assess. This tool performs PASSIVE OSINT only (third-party public data
-sources); it never sends probing/exploit traffic to the target directly.
-"""
+"""Passive OSINT-driven VAPT recon. Use only for explicitly authorized scope."""
 import argparse
 import ipaddress
 import json
+import logging
 import os
+import re
 import sys
 from datetime import datetime, timezone
-
 import yaml
 
 sys.path.insert(0, os.path.dirname(__file__))
 from modules import subdomain_enum, dns_recon, whois_recon, wayback_recon
-from modules import shodan_recon, censys_recon, breach_recon
-from modules import vuln_correlation, remediation
+from modules import shodan_recon, censys_recon, breach_recon, vuln_correlation, remediation
+from modules import asset_analysis, secure_reports
 from modules.report_builder import build_report
 from modules.export import export_csv, export_pdf
 
 AVAILABLE_MODULES = ["subdomains", "dns", "whois", "wayback", "shodan", "censys", "breach"]
+VALID_FORMATS = {"json", "html", "csv", "pdf"}
+_DOMAIN_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+LOG = logging.getLogger("osint")
 
 
 def load_config(path):
     if path and os.path.exists(path):
-        with open(path) as f:
-            return yaml.safe_load(f) or {}
+        with open(path, encoding="utf-8") as stream:
+            return yaml.safe_load(stream) or {}
     return {}
 
 
-def _is_ip(target: str) -> bool:
+def validate_target(target: str) -> str:
+    if not isinstance(target, str):
+        raise ValueError("Target must be a domain name or IP address.")
+    target = target.strip().rstrip(".")
+    if not target or len(target) > 253 or any(c.isspace() for c in target):
+        raise ValueError("Target must be a valid domain name or IP address.")
+    try:
+        return str(ipaddress.ip_address(target))
+    except ValueError:
+        pass
+    try:
+        domain = target.encode("idna").decode("ascii").lower()
+    except UnicodeError as exc:
+        raise ValueError("Target is not a valid IDN domain.") from exc
+    labels = domain.split(".")
+    if len(labels) < 2 or any(not _DOMAIN_LABEL.fullmatch(label) for label in labels):
+        raise ValueError("Target must be a fully-qualified domain name or IP address (no URL, path, or CIDR).")
+    return domain
+
+
+def _is_ip(target):
     try:
         ipaddress.ip_address(target)
         return True
@@ -49,127 +58,125 @@ def _is_ip(target: str) -> bool:
         return False
 
 
-def run_recon(target: str, cfg: dict, skip: set):
+def run_recon(target, cfg, skip):
+    target = validate_target(target)
+    unknown = set(skip) - set(AVAILABLE_MODULES)
+    if unknown:
+        raise ValueError(f"Unknown module(s) in --skip: {', '.join(sorted(unknown))}")
     keys = cfg.get("api_keys", {})
     is_ip = _is_ip(target)
-    findings = {"target": target, "is_ip": is_ip,
-                "generated_at": datetime.now(timezone.utc).isoformat()}
+    findings = {"target": target, "is_ip": is_ip, "generated_at": datetime.now(timezone.utc).isoformat()}
+    LOG.info("Recon started target=%s ip_target=%s", target, is_ip)
 
-    print(f"[*] Target: {target} ({'IP address' if is_ip else 'domain'})")
+    def run_source(name, function, *args, **kwargs):
+        try:
+            result = function(*args, **kwargs)
+            findings[name] = result
+            error = result.get("error") if isinstance(result, dict) else None
+            if error:
+                LOG.warning("Source returned error source=%s target=%s error=%s", name, target, error)
+        except Exception as exc:
+            LOG.exception("Source failed source=%s target=%s", name, target)
+            findings[name] = {"error": f"{name}: {type(exc).__name__}: {exc}"}
 
     if "subdomains" not in skip and not is_ip:
-        print("[*] Enumerating subdomains via Certificate Transparency (crt.sh)...")
-        findings["subdomains"] = subdomain_enum.enumerate_subdomains(target)
-        print(f"    -> {findings['subdomains']['count']} subdomains found")
-
+        run_source("subdomains", subdomain_enum.enumerate_subdomains, target)
     if "dns" not in skip:
-        print("[*] Collecting DNS records...")
-        findings["dns"] = dns_recon.get_dns_records(target, is_ip=is_ip)
-
-    if "whois" not in skip:
-        print("[*] Running WHOIS lookup...")
-        findings["whois"] = whois_recon.get_whois(target)
-
+        run_source("dns", dns_recon.get_dns_records, target, is_ip=is_ip)
+    if "whois" not in skip and not is_ip:
+        run_source("whois", whois_recon.get_whois, target)
     if "wayback" not in skip and not is_ip:
-        print("[*] Querying Wayback Machine for historical/legacy paths...")
-        findings["wayback"] = wayback_recon.get_historical_urls(target)
-        flagged = len(findings["wayback"].get("flagged_sensitive_paths", []))
-        print(f"    -> {flagged} potentially sensitive legacy paths flagged")
-
+        run_source("wayback", wayback_recon.get_historical_urls, target)
     if "shodan" not in skip:
-        shodan_key = keys.get("shodan") or os.environ.get("SHODAN_API_KEY", "")
-        print("[*] Querying Shodan for exposed IT + OT/ICS assets..." if shodan_key
-              else "[!] Skipping Shodan (no API key configured)")
-        findings["shodan"] = shodan_recon.run_shodan_recon(target, shodan_key, is_ip=is_ip)
-        if shodan_key:
-            print(f"    -> {len(findings['shodan'].get('it_hosts', []))} IT hosts, "
-                  f"{len(findings['shodan'].get('ot_hosts', []))} OT/ICS hosts")
-
+        key = keys.get("shodan") or os.environ.get("SHODAN_API_KEY", "")
+        run_source("shodan", shodan_recon.run_shodan_recon, target, key, is_ip=is_ip)
     if "censys" not in skip:
-        censys_id = keys.get("censys_id") or os.environ.get("CENSYS_API_ID", "")
-        censys_secret = keys.get("censys_secret") or os.environ.get("CENSYS_API_SECRET", "")
-        print("[*] Querying Censys for exposed hosts..." if (censys_id and censys_secret)
-              else "[*] Skipping Censys (no API credentials configured)")
-        findings["censys"] = censys_recon.run_censys_recon(target, censys_id, censys_secret, is_ip=is_ip)
-
+        cid, secret = keys.get("censys_id") or os.environ.get("CENSYS_API_ID", ""), keys.get("censys_secret") or os.environ.get("CENSYS_API_SECRET", "")
+        run_source("censys", censys_recon.run_censys_recon, target, cid, secret, is_ip=is_ip)
     if "breach" not in skip and not is_ip:
-        hibp_key = keys.get("hibp") or os.environ.get("HIBP_API_KEY", "")
-        print("[*] Checking HIBP domain breach exposure..." if hibp_key
-              else "[!] Skipping HIBP (no API key configured)")
-        findings["breach"] = breach_recon.check_hibp_domain(target, hibp_key)
+        key = keys.get("hibp") or os.environ.get("HIBP_API_KEY", "")
+        run_source("breach", breach_recon.check_hibp_domain, target, key)
+        blobs = list(findings.get("whois", {}).get("emails", []) or [])
+        blobs.extend(x.get("original", "") for x in findings.get("wayback", {}).get("flagged_sensitive_paths", []))
+        findings["harvested_emails"] = breach_recon.harvest_emails_from_text_blobs(blobs)
 
-        text_blobs = []
-        text_blobs.extend(findings.get("whois", {}).get("emails", []) or [])
-        for u in findings.get("wayback", {}).get("flagged_sensitive_paths", []):
-            text_blobs.append(u.get("original", ""))
-        findings["harvested_emails"] = breach_recon.harvest_emails_from_text_blobs(text_blobs)
-
-    # Passive vulnerability correlation and remediation advice based on
-    # the OT/ICS protocols discovered in OSINT results.
-    findings = vuln_correlation.annotate_findings(findings)
+    vuln_correlation.annotate_findings(findings)
+    findings["asset_inventory"] = asset_analysis.score_assets(findings)
     findings["recommendations"] = remediation.generate_recommendations(findings)
-
+    LOG.info("Recon completed target=%s assets=%d", target, len(findings["asset_inventory"]))
     return findings
 
 
 def main():
-    parser = argparse.ArgumentParser(description="OSINT-driven VAPT recon for IT/OT environments.")
-    parser.add_argument("--target", "--domain", dest="target",
-                        help="Target domain or IP address (overrides config.yaml, single target).")
-    parser.add_argument("--config", default="config.yaml", help="Path to config.yaml (see config.example.yaml).")
-    parser.add_argument("--shodan-key", help="Shodan API key (overrides config).")
-    parser.add_argument("--censys-id", help="Censys API ID (overrides config).")
-    parser.add_argument("--censys-secret", help="Censys API secret (overrides config).")
-    parser.add_argument("--hibp-key", help="HIBP API key (overrides config).")
-    parser.add_argument("--skip", default="", help=f"Comma-separated modules to skip: {','.join(AVAILABLE_MODULES)}")
-    parser.add_argument("--outdir", default="output", help="Output directory for JSON + HTML report.")
-    parser.add_argument("--formats", default="json,html", help="Comma-separated: json,html,csv,pdf")
+    parser = argparse.ArgumentParser(description="Passive OSINT-driven VAPT recon for authorized IT/OT environments.")
+    parser.add_argument("--target", "--domain", dest="target")
+    parser.add_argument("--config", default="config.yaml")
+    parser.add_argument("--shodan-key")
+    parser.add_argument("--censys-id")
+    parser.add_argument("--censys-secret")
+    parser.add_argument("--hibp-key")
+    parser.add_argument("--skip", default="")
+    parser.add_argument("--outdir")
+    parser.add_argument("--formats")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
     cfg.setdefault("api_keys", {})
-    if args.shodan_key:
-        cfg["api_keys"]["shodan"] = args.shodan_key
-    if args.censys_id:
-        cfg["api_keys"]["censys_id"] = args.censys_id
-    if args.censys_secret:
-        cfg["api_keys"]["censys_secret"] = args.censys_secret
-    if args.hibp_key:
-        cfg["api_keys"]["hibp"] = args.hibp_key
-
-    targets = [args.target] if args.target else cfg.get("target", {}).get("domains", [])
+    for arg, key in (("shodan_key", "shodan"), ("censys_id", "censys_id"),
+                     ("censys_secret", "censys_secret"), ("hibp_key", "hibp")):
+        if getattr(args, arg):
+            cfg["api_keys"][key] = getattr(args, arg)
+    logging.basicConfig(level=getattr(logging, str(cfg.get("logging", {}).get("level", "INFO")).upper(), logging.INFO),
+                        format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    configured = cfg.get("target", {}).get("domains", [])
+    targets = [args.target] if args.target else ([configured] if isinstance(configured, str) else configured)
     if not targets:
-        print("[!] No target specified. Use --target (domain or IP) or set target.domains in config.yaml.")
-        sys.exit(1)
-
+        parser.error("No target specified. Use --target or set target.domains in config.yaml.")
+    try:
+        targets = [validate_target(t) for t in targets]
+    except ValueError as exc:
+        parser.error(str(exc))
     skip = {s.strip() for s in args.skip.split(",") if s.strip()}
-    outdir = args.outdir or cfg.get("output", {}).get("directory", "output")
+    unknown = skip - set(AVAILABLE_MODULES)
+    if unknown:
+        parser.error(f"Unknown module(s) in --skip: {', '.join(sorted(unknown))}")
+    output_cfg = cfg.get("output", {})
+    outdir = args.outdir or output_cfg.get("directory") or "output"
+    raw_formats = args.formats if args.formats is not None else output_cfg.get("formats", ["json", "html"])
+    formats = ({x.strip().lower() for x in raw_formats.split(",") if x.strip()} if isinstance(raw_formats, str)
+               else {str(x).strip().lower() for x in raw_formats if str(x).strip()})
+    if not formats or formats - VALID_FORMATS:
+        parser.error("Formats must be one or more of: json, html, csv, pdf.")
+    encryption = bool(output_cfg.get("encryption", False))
+    if encryption:
+        try:
+            secure_reports.validate_encryption_key()
+        except ValueError as exc:
+            parser.error(str(exc))
+    retention = output_cfg.get("retention_days", 30)
     os.makedirs(outdir, exist_ok=True)
-    formats = {f.strip().lower() for f in args.formats.split(",") if f.strip()}
+    for removed in secure_reports.prune_reports(outdir, retention):
+        LOG.info("Removed expired report path=%s", removed)
 
     for target in targets:
         findings = run_recon(target, cfg, skip)
-
-        if "json" in formats:
-            json_path = os.path.join(outdir, f"{target}_recon.json")
-            with open(json_path, "w") as f:
-                json.dump(findings, f, indent=2, default=str)
-            print(f"[+] JSON findings written to {json_path}")
-
-        if "html" in formats:
-            html_path = os.path.join(outdir, f"{target}_recon.html")
-            build_report(findings, html_path)
-            print(f"[+] HTML dashboard written to {html_path}")
-
-        if "csv" in formats:
-            csv_path = os.path.join(outdir, f"{target}_assets.csv")
-            export_csv(findings, csv_path)
-            print(f"[+] CSV asset list written to {csv_path}")
-
-        if "pdf" in formats:
-            pdf_path = os.path.join(outdir, f"{target}_recon.pdf")
-            export_pdf(findings, pdf_path)
-            print(f"[+] PDF summary written to {pdf_path}")
+        outputs = []
+        for fmt in sorted(formats):
+            path = os.path.join(outdir, f"{target}_recon.json" if fmt == "json" else
+                f"{target}_recon.html" if fmt == "html" else
+                f"{target}_assets.csv" if fmt == "csv" else f"{target}_recon.pdf")
+            if fmt == "json":
+                with open(path, "w", encoding="utf-8") as stream:
+                    json.dump(findings, stream, indent=2, default=str)
+            elif fmt == "html":
+                build_report(findings, path)
+            elif fmt == "csv":
+                export_csv(findings, path)
+            else:
+                export_pdf(findings, path)
+            outputs.append(secure_reports.protect_report(path, enabled=encryption))
+        for path in outputs:
+            LOG.info("Report written path=%s encrypted=%s", path, encryption)
 
 
 if __name__ == "__main__":

@@ -2,46 +2,40 @@
 """
 monitor.py
 -----------
-Runs main.py's recon for a domain, then diffs the result against the
-previous stored snapshot for that domain to highlight what changed on
-the external attack surface since the last run -- new/removed subdomains,
-new/removed exposed IT hosts, and (highest priority) new/removed OT/ICS
-exposure. Intended to be scheduled (cron/CI) between full VAPT engagements
-as a lightweight continuous external-exposure check.
-
-USAGE:
-    python monitor.py --target example.com --config config.yaml
-    python monitor.py --target 192.0.2.1 --config config.yaml
-    # first run establishes the baseline; subsequent runs report deltas
-
-State is stored in <outdir>/.snapshots/<domain>.json
+Runs passive recon and diffs the result against a private previous snapshot.
+Snapshots can contain breach metadata and harvested email addresses; files are
+therefore written atomically with owner-only permissions where supported.
 """
 import argparse
+import ipaddress
 import json
 import os
+import re
+import stat
 import sys
+import tempfile
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(__file__))
-from main import load_config, run_recon  # noqa: E402
+from main import load_config, run_recon, validate_target  # noqa: E402
 
 
 def _asset_key_set(findings, host_key):
-    """Build a comparable set of 'ip:ports' strings for a list of host dicts."""
+    """Build comparable IP/port identifiers for a list of host dictionaries."""
     hosts = findings.get("shodan", {}).get(host_key, [])
-    return {f"{h.get('ip')}:{','.join(map(str, sorted(h.get('open_ports', []))))}" for h in hosts}
+    return {
+        f"{host.get('ip')}:{','.join(map(str, sorted(host.get('open_ports', []))))}"
+        for host in hosts
+    }
 
 
 def diff_findings(previous: dict, current: dict):
     prev_subs = set(previous.get("subdomains", {}).get("subdomains", []))
     curr_subs = set(current.get("subdomains", {}).get("subdomains", []))
-
     prev_it = _asset_key_set(previous, "it_hosts")
     curr_it = _asset_key_set(current, "it_hosts")
-
     prev_ot = _asset_key_set(previous, "ot_hosts")
     curr_ot = _asset_key_set(current, "ot_hosts")
-
     return {
         "new_subdomains": sorted(curr_subs - prev_subs),
         "removed_subdomains": sorted(prev_subs - curr_subs),
@@ -50,6 +44,70 @@ def diff_findings(previous: dict, current: dict):
         "new_ot_assets": sorted(curr_ot - prev_ot),
         "removed_ot_assets": sorted(prev_ot - curr_ot),
     }
+
+
+def _snapshot_stem(target):
+    """Return a filesystem-safe stable name for a previously validated target."""
+    try:
+        address = ipaddress.ip_address(target)
+    except ValueError:
+        return target
+    return address.compressed.replace(":", "_")
+
+
+def _write_private_json(path, payload):
+    """Atomically write JSON and restrict it to the current user (mode 0600)."""
+    directory = os.path.dirname(path) or "."
+    fd, temporary = tempfile.mkstemp(prefix=".osint-tmp-", dir=directory)
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, indent=2, default=str)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    except Exception:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
+
+def prune_monitor_deltas(snapshot_dir, stem, retention_days, now=None):
+    """Remove only this target's expired, regular delta JSON files."""
+    if retention_days is None:
+        return []
+    if isinstance(retention_days, bool) or not isinstance(retention_days, int) or retention_days < 1:
+        raise ValueError("monitor.delta_retention_days must be a positive integer or null.")
+    now = now or datetime.now(timezone.utc)
+    cutoff = now.timestamp() - retention_days * 86400
+    pattern = re.compile(r"^" + re.escape(stem) + r"_delta_\d{8}T\d{6}Z\.json$")
+    removed = []
+    for name in os.listdir(snapshot_dir):
+        if not pattern.fullmatch(name):
+            continue
+        path = os.path.join(snapshot_dir, name)
+        try:
+            metadata = os.lstat(path)
+            if stat.S_ISREG(metadata.st_mode) and metadata.st_mtime < cutoff:
+                os.unlink(path)
+                removed.append(path)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            continue
+    return removed
 
 
 def print_delta(domain, delta):
@@ -77,37 +135,60 @@ def print_delta(domain, delta):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Attack-surface change monitor built on the OSINT VAPT recon tool.")
-    parser.add_argument("--target", "--domain", dest="target", required=True, help="Target domain or IP address.")
+    parser = argparse.ArgumentParser(
+        description="Attack-surface change monitor built on the OSINT VAPT recon tool."
+    )
+    parser.add_argument("--target", "--domain", dest="target", required=True,
+                        help="Target domain or IP address.")
     parser.add_argument("--config", default="config.yaml", help="Path to config.yaml.")
-    parser.add_argument("--outdir", default="output", help="Base output directory (snapshots stored in <outdir>/.snapshots).")
+    parser.add_argument("--outdir", default="output",
+                        help="Base output directory (snapshots stored in <outdir>/.snapshots).")
     parser.add_argument("--skip", default="", help="Comma-separated modules to skip (same as main.py).")
     args = parser.parse_args()
 
-    cfg = load_config(args.config)
-    skip = {s.strip() for s in args.skip.split(",") if s.strip()}
+    try:
+        target = validate_target(args.target)
+    except ValueError as exc:
+        parser.error(str(exc))
 
+    skip = {item.strip() for item in args.skip.split(",") if item.strip()}
     snap_dir = os.path.join(args.outdir, ".snapshots")
-    os.makedirs(snap_dir, exist_ok=True)
-    snap_path = os.path.join(snap_dir, f"{args.target}.json")
+    if os.path.islink(snap_dir):
+        parser.error("Snapshot directory must not be a symbolic link.")
+    os.makedirs(snap_dir, mode=0o700, exist_ok=True)
+    try:
+        os.chmod(snap_dir, 0o700)
+    except OSError:
+        pass
 
-    current = run_recon(args.target, cfg, skip)
+    snap_path = os.path.join(snap_dir, f"{_snapshot_stem(target)}.json")
+    if os.path.islink(snap_path):
+        parser.error("Snapshot file must not be a symbolic link.")
+
+    cfg = load_config(args.config)
+    monitor_cfg = cfg.get("monitor") or {}
+    if not isinstance(monitor_cfg, dict):
+        parser.error("The monitor configuration must be a mapping.")
+    retention_days = monitor_cfg.get("delta_retention_days", 90)
+    try:
+        prune_monitor_deltas(snap_dir, _snapshot_stem(target), retention_days)
+    except ValueError as exc:
+        parser.error(str(exc))
+    current = run_recon(target, cfg, skip)
 
     if os.path.exists(snap_path):
-        with open(snap_path) as f:
-            previous = json.load(f)
+        with open(snap_path, encoding="utf-8") as stream:
+            previous = json.load(stream)
         delta = diff_findings(previous, current)
-        print_delta(args.target, delta)
-
-        delta_path = os.path.join(args.outdir, f"{args.target}_delta_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.json")
-        with open(delta_path, "w") as f:
-            json.dump(delta, f, indent=2)
+        print_delta(target, delta)
+        delta_name = f"{_snapshot_stem(target)}_delta_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.json"
+        delta_path = os.path.join(snap_dir, delta_name)
+        _write_private_json(delta_path, delta)
         print(f"\n[+] Delta written to {delta_path}")
     else:
-        print(f"[*] No previous snapshot for {args.target} -- this run establishes the baseline.")
+        print(f"[*] No previous snapshot for {target} -- this run establishes the baseline.")
 
-    with open(snap_path, "w") as f:
-        json.dump(current, f, indent=2, default=str)
+    _write_private_json(snap_path, current)
     print(f"[+] Snapshot updated at {snap_path}")
 
 
