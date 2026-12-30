@@ -1,6 +1,6 @@
 # OSINT-Driven VAPT Recon Tool (IT/OT)
 
-Passive reconnaissance using third-party public data sources. Only assess targets covered by written authorization and an agreed scope. The tool does not probe or exploit target infrastructure.
+Passive reconnaissance using third-party public data sources. Only assess targets covered by written authorization and an agreed scope. The tool does not probe or exploit target infrastructure. Python 3.11 or newer is required; the supported CI matrix covers Python 3.11, 3.12 and 3.13.
 
 ## Setup
 ```bash
