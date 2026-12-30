@@ -151,7 +151,7 @@ jobs:
           if not bom.get("serialNumber"):
               source = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/commit/{os.environ['GITHUB_SHA']}"
               bom["serialNumber"] = f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, source)}"
-          path.write_text(json.dumps(bom, sort_keys=True, separators=(",", ":")) + "\\n", encoding="utf-8")
+          path.write_text(json.dumps(bom, sort_keys=True, separators=(",", ":")), encoding="utf-8")
           validated = json.loads(path.read_text(encoding="utf-8"))
           assert validated["bomFormat"] == "CycloneDX"
           assert validated["specVersion"] == "1.6"
