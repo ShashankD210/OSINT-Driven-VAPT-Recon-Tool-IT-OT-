@@ -20,6 +20,16 @@ from reportlab.platypus import (
 )
 
 
+def _safe_csv_cell(value):
+    """Neutralize spreadsheet formulas in untrusted OSINT-derived text cells."""
+    if not isinstance(value, str):
+        return value
+    candidate = value.lstrip(" \\t\\r\\n")
+    if candidate.startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
 def export_csv(findings: dict, path: str):
     """Flatten all discovered assets (IT + OT/ICS) into one CSV, one row per asset."""
     domain = findings.get("target", findings.get("domain", ""))
@@ -75,7 +85,10 @@ def export_csv(findings: dict, path: str):
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
         if rows:
-            writer.writerows(rows)
+            writer.writerows(
+                {key: _safe_csv_cell(value) for key, value in row.items()}
+                for row in rows
+            )
         else:
             writer.writerow({k: "" for k in fieldnames})
     return path
