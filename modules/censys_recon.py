@@ -21,9 +21,13 @@ def run_censys_recon(target: str, api_id: str, api_secret: str, is_ip: bool = Fa
             services = []
             for service in hit.get("services", []):
                 port = service.get("port")
+                software = service.get("software") or {}
+                if isinstance(software, list):
+                    software = software[0] if software else {}
+                if not isinstance(software, dict):
+                    software = {}
                 item = {"port": port, "protocol": service.get("service_name") or service.get("transport_protocol"),
-                        "product": service.get("software", {}).get("product"),
-                        "version": service.get("software", {}).get("version")}
+                        "product": software.get("product"), "version": software.get("version")}
                 classification = classify_port(port)
                 if classification:
                     item.update(ics_protocol=classification[0], likely_asset_type=classification[1], risk_note=classification[2])
