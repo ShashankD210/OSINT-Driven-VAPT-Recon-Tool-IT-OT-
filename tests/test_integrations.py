@@ -84,6 +84,14 @@ class CsvSafetyTests(unittest.TestCase):
 
 
 class SecureReportTests(unittest.TestCase):
+    def test_encryption_key_is_validated_before_report_generation(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(ValueError, "OSINT_REPORT_KEY must be set"):
+                secure_reports.validate_encryption_key()
+        with patch.dict(os.environ, {"OSINT_REPORT_KEY": "not-a-valid-key"}):
+            with self.assertRaisesRegex(ValueError, "base64-encoded 32-byte"):
+                secure_reports.validate_encryption_key()
+
     def test_encrypts_report_and_removes_plaintext(self):
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         import base64
