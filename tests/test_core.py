@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from main import _is_ip, validate_target
-from monitor import diff_findings
+from monitor import diff_findings, _snapshot_stem, _write_private_json
 from modules import shodan_recon
 
 
@@ -23,6 +23,23 @@ class TargetValidationTests(unittest.TestCase):
 
 
 class MonitoringTests(unittest.TestCase):
+    def test_snapshot_names_are_safe_for_ipv6(self):
+        self.assertEqual(_snapshot_stem("2001:db8::1"), "2001_db8__1")
+        self.assertEqual(_snapshot_stem("example.com"), "example.com")
+
+    def test_private_json_write_is_atomic_and_restricts_permissions(self):
+        import json
+        import os
+        import stat
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "snapshot.json")
+            _write_private_json(path, {"sensitive": True})
+            with open(path, encoding="utf-8") as stream:
+                self.assertEqual(json.load(stream), {"sensitive": True})
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+
     def test_delta_detects_new_and_removed_assets(self):
         previous = {
             "subdomains": {"subdomains": ["old.example.com"]},
