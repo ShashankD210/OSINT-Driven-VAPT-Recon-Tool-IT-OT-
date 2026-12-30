@@ -58,7 +58,19 @@ def export_csv(findings: dict, path: str):
             "org": h.get("autonomous_system", ""), "source": "Censys",
         })
 
-    fieldnames = ["domain", "category", "ip", "hostnames", "open_ports", "protocol", "asset_type", "org", "source", "cve_references"]
+    for asset in findings.get("asset_inventory", []):
+        rows.append({
+            "domain": domain, "category": "; ".join(asset.get("categories", [])),
+            "ip": asset.get("ip"), "hostnames": "; ".join(asset.get("hostnames", [])),
+            "open_ports": "; ".join(map(str, asset.get("open_ports", []))),
+            "protocol": "", "asset_type": "", "org": asset.get("org", ""),
+            "source": "; ".join(asset.get("sources", [])), "cve_references": "",
+            "risk_score": asset.get("risk_score", 0), "risk_level": asset.get("risk_level", ""),
+            "risk_reasons": "; ".join(asset.get("risk_reasons", [])),
+        })
+
+    fieldnames = ["domain", "category", "ip", "hostnames", "open_ports", "protocol", "asset_type",
+                  "org", "source", "cve_references", "risk_score", "risk_level", "risk_reasons"]
     with open(path, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
