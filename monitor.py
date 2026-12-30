@@ -166,7 +166,10 @@ def main():
         parser.error("Snapshot file must not be a symbolic link.")
 
     cfg = load_config(args.config)
-    retention_days = cfg.get("monitor", {}).get("delta_retention_days", 90)
+    monitor_cfg = cfg.get("monitor") or {}
+    if not isinstance(monitor_cfg, dict):
+        parser.error("The monitor configuration must be a mapping.")
+    retention_days = monitor_cfg.get("delta_retention_days", 90)
     try:
         prune_monitor_deltas(snap_dir, _snapshot_stem(target), retention_days)
     except ValueError as exc:
