@@ -14,7 +14,7 @@ PRODUCT_CVE_RULES = [
 
 
 def _version_tuple(value):
-    match = re.search(r"(?<!\\d)(\\d+(?:\\.\\d+){1,3})", str(value or ""))
+    match = re.search(r"(?<!\d)(\d+(?:\.\d+){1,3})", str(value or ""))
     return tuple(int(part) for part in match.group(1).split(".")) if match else None
 
 
