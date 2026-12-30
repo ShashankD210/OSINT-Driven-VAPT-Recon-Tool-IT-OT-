@@ -4,7 +4,7 @@ Passive reconnaissance using third-party public data sources. Only assess target
 
 ## Setup
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install --require-hashes -r requirements.txt
 cp config.example.yaml config.yaml
 python main.py --target example.com
 ```
@@ -29,7 +29,10 @@ CSV exports neutralize formula-leading text values from external OSINT sources t
 - GitHub Actions runs a Python dependency vulnerability audit with `pip-audit` on pushes, pull requests and a weekly schedule.
 - Gitleaks scans repository history for accidentally committed credentials and tokens.
 - Dependabot checks Python dependencies and GitHub Actions weekly and opens update pull requests.
-- Dependency declarations use compatible version ranges rather than a frozen lockfile; review and test Dependabot updates before merging. The audit checks resolved versions against known advisories.
+- `requirements.in` is the source of truth for direct runtime dependency pins. `requirements.txt` is generated from it and locks the complete transitive dependency graph with SHA-256 hashes; installs use pip's mandatory hash-checking mode.
+- The Supply-chain security workflow regenerates the lock, verifies it across Python 3.11–3.13, audits the locked graph, and on the working feature branch commits refreshed lock output. For a dependency update on another branch, run this workflow manually from that branch before merging; pull requests fail if the committed lock is stale.
+- On pushes to `main`, the workflow generates a reproducible CycloneDX SBOM, packages the exact source revision, and creates GitHub Sigstore attestations for build provenance and the SBOM. Artifacts are retained in the workflow run.
+- Verify a downloaded source archive with `gh attestation verify source.tar.gz --repo ShashankD210/OSINT-Driven-VAPT-Recon-Tool-IT-OT-`; verify its CycloneDX SBOM attestation with `gh attestation verify source.tar.gz --repo ShashankD210/OSINT-Driven-VAPT-Recon-Tool-IT-OT- --predicate-type https://cyclonedx.org/bom`.
 - The audit temporarily excludes only CVE-2026-137940 in transitive Pillow: as of 30 Dec 2026, no fixed upstream PyPI release is listed, and the application does not use Pillow ImageMath or ingest images. Remove this exception when a fixed release is published. Cryptography is constrained to patched 50.x releases.
 
 ## Monitoring history retention
