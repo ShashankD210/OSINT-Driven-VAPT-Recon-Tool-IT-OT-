@@ -31,7 +31,7 @@ jobs:
           pip-compile --resolver=backtracking --generate-hashes --allow-unsafe \
             --strip-extras --output-file=requirements.txt requirements.in
       - name: Commit refreshed lock on the working feature branch
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/supply-chain/')
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main'
         run: |
           if ! git diff --quiet -- requirements.txt; then
             git config user.name "github-actions[bot]"
