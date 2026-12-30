@@ -21,6 +21,10 @@ API credentials may be provided in local `config.yaml` or environment variables.
 Set `output.encryption: true` to encrypt each generated report with AES-256-GCM. Set `OSINT_REPORT_KEY` to a base64-encoded 32-byte random key (for example, generate one with `python -c "import secrets,base64; print(base64.b64encode(secrets.token_bytes(32)).decode())"`). Store this key outside the repository and keep a secure backup. Encrypted files use the `.enc` suffix; plaintext files are removed after successful encryption. There is no built-in decryption command.
 `output.retention_days` controls deletion of old regular files directly under the output directory; set it to `null` to disable cleanup. The default is 30 days.
 
+## Monitoring state and CSV safety
+The change monitor validates and canonicalizes the target before constructing snapshot paths. Snapshot and delta JSON files are written atomically with owner-only permissions on POSIX systems; the `.snapshots` directory is restricted to the owner. Do not place the output directory on shared storage unless its access controls are appropriate.
+CSV exports neutralize formula-leading text values from external OSINT sources to reduce spreadsheet formula injection risk.
+
 ## Tests
 ```bash
 python -m py_compile main.py monitor.py modules/*.py tests/*.py
