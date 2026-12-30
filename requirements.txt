@@ -1,7 +1,9 @@
-requests>=2.31.0
-dnspython>=2.4.2
-python-whois>=0.9.4
-shodan>=1.31.0
-PyYAML>=6.0.1
-reportlab>=4.0.0
-cryptography>=42.0.0
+# Direct runtime dependencies. Upper bounds avoid unreviewed major-version changes;
+# Dependabot proposes tested updates and pip-audit checks resolved versions.
+requests>=2.31.0,<3
+dnspython>=2.4.2,<3
+python-whois>=0.9.4,<1
+shodan>=1.31.0,<2
+PyYAML>=6.0.1,<7
+reportlab>=4.0.0,<5
+cryptography>=42.0.0,<48
