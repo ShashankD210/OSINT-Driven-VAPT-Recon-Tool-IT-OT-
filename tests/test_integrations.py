@@ -15,7 +15,9 @@ class CorrelationTests(unittest.TestCase):
         self.assertEqual(vuln_correlation.correlate("Phoenix Contact PCWorx", "2.0"), [])
         found = vuln_correlation.correlate("Phoenix Contact PCWorx", "1.5")
         self.assertEqual([v["cve"] for v in found], ["CVE-2019-12815"])
-        self.assertEqual(found[0]["matched_via"], "vendor_product_version")
+        self.assertEqual(found[0]["matched_via"], "vendor_product_version_firmware")
+        firmware_match = vuln_correlation.correlate("Phoenix Contact PCWorx", firmware="Firmware 1.5.2")
+        self.assertEqual(len(firmware_match), 1)
 
 
 class AssetAnalysisTests(unittest.TestCase):
