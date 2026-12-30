@@ -24,7 +24,7 @@ def _safe_csv_cell(value):
     """Neutralize spreadsheet formulas in untrusted OSINT-derived text cells."""
     if not isinstance(value, str):
         return value
-    candidate = value.lstrip(" \\t\\r\\n")
+    candidate = value.lstrip(" \t\r\n")
     if candidate.startswith(("=", "+", "-", "@")):
         return "'" + value
     return value
