@@ -105,10 +105,12 @@ jobs:
           python-version: "3.12"
       - name: Install audit tool
         run: python -m pip install --disable-pip-version-check "pip-audit==2.9.0"
+      - name: Validate temporary Pillow advisory waiver
+        run: python scripts/check_pillow_cve_waiver.py requirements.txt
       - name: Audit locked dependencies
-        # Pillow is currently pulled in by ReportLab. Its upstream advisory has
-        # no fixed PyPI release yet; the app does not use Pillow ImageMath or
-        # ingest untrusted image files. Remove this exception when fixed.
+        # This single-CVE exception and its exit criteria are documented in
+        # docs/dependency-risk-register.md; the guard above fails closed when
+        # the locked Pillow version changes or the dependency disappears.
         run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
 
   sbom-validation:
