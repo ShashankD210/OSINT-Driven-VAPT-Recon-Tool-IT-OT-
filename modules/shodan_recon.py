@@ -24,7 +24,7 @@ def run_shodan_recon(target: str, api_key: str, is_ip: bool = False):
         entry = bucket.setdefault(ip, {"ip": ip, "hostnames": match.get("hostnames", []),
             "org": match.get("org"), "open_ports": set(), "banners": []})
         entry["open_ports"].add(port)
-        banner = {"port": port, "product": match.get("product"), "version": match.get("version"),
+        banner = {"port": port, "product": match.get("product"), "version": match.get("version"), "firmware": match.get("firmware"),
             "transport": match.get("transport"), "data_snippet": (match.get("data") or "")[:300]}
         classification = classify_port(port)
         if classification:
